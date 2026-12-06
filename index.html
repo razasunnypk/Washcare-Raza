@@ -1411,8 +1411,11 @@ function printOrder(o, only){
     if(!html) html = buildReceipt(o,"CUSTOMER");
   }
   $("#printArea").innerHTML = html;
-  setTimeout(function(){ window.print(); }, 120);
+  setTimeout(function(){ printInvoice(); }, 120);
 }
+/* Saved-PDF file name comes from the page title. iOS reads it after print() returns, so it must stay set. */
+var INV_TITLE = (window.WASHCARE_CONFIG && window.WASHCARE_CONFIG.invTitle) || "Washcare INV";
+function printInvoice(){ document.title = INV_TITLE; window.print(); }
 
 
 /* ============================================================
@@ -2255,7 +2258,7 @@ $("#btnPrintReport").addEventListener("click", function(){
     '</tbody></table><div class="hr"></div>'+
     '<div class="thanks">Printed '+dmy(todayISO())+'</div><div class="cut"></div></div>';
   $("#printArea").innerHTML=html;
-  setTimeout(function(){ window.print(); },120);
+  setTimeout(function(){ document.title="Washcare Report"; window.print(); },120);
   function line(k,v){ return '<div class="k">'+esc(k)+'</div><div class="v">'+v+'</div>'; }
 });
 
