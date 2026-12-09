@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
-<title>WashCare Laundry Manager</title>
+<title>Washcare INV</title>
 <link rel="apple-touch-icon" href="icon-192.png">
 <script src="config.js"></script>
 <meta name="theme-color" content="#1a7bbf">
@@ -1286,6 +1286,7 @@ $("#btnSavePrint").addEventListener("click", function(){
 });
 
 function editOrder(id){
+  if(isStaff()){ toast("Only the owner can edit a bill. Please ask the owner."); return; }
   var o = DB.orders.filter(function(x){ return x.id===id; })[0]; if(!o) return;
   draft = { lines:o.lines.slice(), editingId:o.id, no:o.no, createdTime:o.time, payments:o.payments||[], by:o.by };
   $("#cMobile").value=o.cust.mobile; $("#cName").value=o.cust.name; $("#cArea").value=o.cust.area;
@@ -1636,15 +1637,15 @@ function renderOrders(){
   DB.orders.forEach(function(x){ var b=calc(x).balance; if(b>0.009){ var k=custKey(x); cdue[k]=r2((cdue[k]||0)+b); } });
   box.innerHTML = list.map(function(o){
     var c=calc(o), paid=c.balance<=0.009;
-    var ck=custKey(o), allDue=cdue[ck]||0, more=!paid && (allDue-c.balance)>0.009;
+    var ck=custKey(o), allDue=cdue[ck]||0, more=!paid && (allDue-c.balance)>0.009, staff=isStaff();
     return '<div class="rec"><div class="main">'+
       '<div class="no">'+esc(o.no)+'</div>'+
       '<div class="who">'+esc(o.cust.name)+'</div>'+
-      '<div class="meta">'+dmy(o.date)+' · '+c.qty+' pcs · '+esc(mob(o.cust.mobile)||"no number")+(o.cust.area?" · "+esc(o.cust.area):"")+'</div>'+
+      '<div class="meta">'+dmy(o.date)+' · '+(staff?'':c.qty+' pcs · ')+esc(mob(o.cust.mobile)||"no number")+(o.cust.area?" · "+esc(o.cust.area):"")+'</div>'+
       '<div class="acts">'+
-        '<button class="btn sm" data-view-order="'+o.id+'">Details</button>'+
+        (staff?'':'<button class="btn sm" data-view-order="'+o.id+'">Details</button>')+
         '<button class="btn sm" data-print="'+o.id+'">Print</button>'+
-        (o.cust.mobile?'<button class="btn sm" data-wa="'+o.id+'">WhatsApp</button>':'')+
+        (o.cust.mobile && !staff?'<button class="btn sm" data-wa="'+o.id+'">WhatsApp</button>':'')+
         (paid?"":'<button class="btn sm primary" data-pay="'+o.id+'">Receive payment</button>')+
         (more?'<button class="btn sm" data-payall="'+esc(ck)+'">Pay all '+money(allDue)+'</button>':'')+
       '</div></div>'+
@@ -1678,6 +1679,7 @@ $("#modal").addEventListener("click", function(e){ if(e.target===$("#modal")) cl
 document.addEventListener("keydown", function(e){ if(e.key==="Escape") closeModal(); });
 
 function openOrder(id){
+  if(isStaff()) return;   /* staff cannot open bill details; they ask the owner */
   var o=byId(id); if(!o) return; var c=calc(o);
   var pays = (o.payments||[]).map(function(p){ return '<tr><td>'+dmy(p.date)+'</td><td>'+esc(p.mode)+(p.grp?' <span class="badge paid">Customer payment</span>':'')+'</td><td>'+esc(shortWho(p.by))+(p.rec?' <small style="color:var(--muted)">(entered by '+esc(shortWho(p.rec))+')</small>':'')+'</td><td class="n">'+money(p.amount)+'</td></tr>'; }).join("");
   var html =
