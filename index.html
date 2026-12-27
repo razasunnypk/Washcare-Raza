@@ -934,7 +934,20 @@ function whoAmI(){
   return dc ? "device "+dc : "this device";
 }
 function shortWho(w){ return String(w||"—").split("@")[0]; }
-function isStaff(){ return DB.settings.role === "staff"; }
+/* Only these logins can ever be owner. Any other signed-in account is staff, on any device. */
+function ownerEmails(){
+  var c=window.WASHCARE_CONFIG&&window.WASHCARE_CONFIG.ownerEmails;
+  return (c&&c.length?c:["razasunnypk1@gmail.com"]).map(function(e){ return String(e).trim().toLowerCase(); });
+}
+function loginIsStaffOnly(){
+  var u=(typeof CLOUD!=="undefined"&&CLOUD)?CLOUD.user:null;
+  return !!(u && u.email && ownerEmails().indexOf(String(u.email).trim().toLowerCase())<0);
+}
+function roleRefresh(){
+  if(loginIsStaffOnly() && DB.settings.role!=="staff"){ DB.settings.role="staff"; save(); }
+  applyRole(); fillDatalists(); rerender();
+}
+function isStaff(){ return DB.settings.role === "staff" || loginIsStaffOnly(); }
 function mob(m){
   if(!isStaff()) return m||"";
   var d=digits(m); if(!d) return "";
@@ -972,7 +985,7 @@ function applyRole(){
     ? "Customer phone numbers are hidden, the customer list and price list are locked, and data cannot be exported from this device."
     : "Full access. Lock this device as a staff device before handing it to the counter.";
   var so=$("#btnRoleOwner"), st=$("#btnRoleStaff");
-  if(so) so.hidden = !staff;
+  if(so) so.hidden = !staff || loginIsStaffOnly();
   if(st) st.hidden = staff;
   var cust=$$(".view").filter(function(v){ return v.id==="view-customers"||v.id==="view-prices"||v.id==="view-expenses"; });
   if(staff && cust.some(function(v){ return !v.hidden; })) showView("new");
@@ -2553,7 +2566,7 @@ function cloudInit(){
     }catch(e){ setSync("error"); return; }
     CLOUD.sb.auth.getSession().then(function(res){
       var sess = res && res.data && res.data.session;
-      if(sess){ CLOUD.user = sess.user; cloudStart(); }
+      if(sess){ CLOUD.user = sess.user; roleRefresh(); cloudStart(); }
       else { setSync("signin"); showLogin(); }
     }).catch(function(){ setSync("offline"); });
   };
@@ -2696,7 +2709,7 @@ $("#loginGo").addEventListener("click", function(){
   $("#loginErr").textContent="Signing in…";
   CLOUD.sb.auth.signInWithPassword({email:em, password:pw}).then(function(res){
     if(res.error){ $("#loginErr").textContent=res.error.message; return; }
-    CLOUD.user = res.data.user; $("#loginErr").textContent=""; $("#loginPass").value="";
+    CLOUD.user = res.data.user; roleRefresh(); $("#loginErr").textContent=""; $("#loginPass").value="";
     cloudStart(); fillSettings();
   }).catch(function(){ $("#loginErr").textContent="No connection. You can work offline for now."; });
 });
@@ -2709,13 +2722,34 @@ $("#btnRoleStaff").addEventListener("click", function(){
   if(!confirm("Lock this device as a staff device? Customer numbers will be hidden until the owner PIN is entered.")) return;
   DB.settings.role="staff"; save(); applyRole(); fillDatalists(); rerender(); toast("Locked as staff device");
 });
+/* Owner unlock: hidden PIN entry + lock-out after wrong tries (counter is kept on this device) */
+function pinLockGet(){ try{ return JSON.parse(localStorage.getItem(KEY+"_pinlock")||"{}")||{}; }catch(e){ return {}; } }
+function pinLockSet(o){ try{ localStorage.setItem(KEY+"_pinlock", JSON.stringify(o)); }catch(e){} }
 $("#btnRoleOwner").addEventListener("click", function(){
-  var pin = prompt("Enter the owner PIN");
-  if(pin===null) return;
-  sha(pin).then(function(h){
-    if(h!==DB.settings.pinHash){ toast("Wrong PIN"); return; }
-    DB.settings.role="owner"; save(); applyRole(); fillDatalists(); rerender(); toast("Owner mode unlocked");
-  });
+  if(loginIsStaffOnly()){ toast("This login cannot be the owner"); return; }
+  var L=pinLockGet();
+  if(L.until && L.until>Date.now()){ toast("Too many wrong PINs. Try again in "+Math.ceil((L.until-Date.now())/60000)+" min"); return; }
+  openModal("Owner PIN",
+    '<label class="fld"><span>Enter the owner PIN</span><input type="password" id="uPin" inputmode="numeric" autocomplete="off" maxlength="8"></label>'+
+    '<div class="btn-row" style="margin-top:12px"><button class="btn primary" id="uGo">Unlock</button></div>');
+  setTimeout(function(){ var i=$("#uPin"); if(i) i.focus(); },50);
+  function go(){
+    var pin=($("#uPin").value||"").trim(); if(!pin) return;
+    sha(pin).then(function(h){
+      var st=pinLockGet();
+      if(h!==DB.settings.pinHash){
+        st.fails=(st.fails||0)+1;
+        if(st.fails%3===0){ var mins=Math.min(60, 5*Math.pow(2, st.fails/3-1)); st.until=Date.now()+mins*60000; closeModal(); toast("Wrong PIN. Locked for "+mins+" min"); }
+        else { toast("Wrong PIN ("+(3-st.fails%3)+" tries left)"); $("#uPin").value=""; }
+        pinLockSet(st); return;
+      }
+      pinLockSet({});
+      closeModal();
+      DB.settings.role="owner"; save(); applyRole(); fillDatalists(); rerender(); toast("Owner mode unlocked");
+    });
+  }
+  $("#uGo").addEventListener("click", go);
+  $("#uPin").addEventListener("keydown", function(e){ if(e.key==="Enter") go(); });
 });
 $("#btnSetPin").addEventListener("click", function(){
   var pin=$("#sPin").value.trim();
