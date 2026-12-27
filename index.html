@@ -939,12 +939,13 @@ function ownerEmails(){
   var c=window.WASHCARE_CONFIG&&window.WASHCARE_CONFIG.ownerEmails;
   return (c&&c.length?c:["razasunnypk1@gmail.com"]).map(function(e){ return String(e).trim().toLowerCase(); });
 }
+var roleReveal=false;
 function loginIsStaffOnly(){
   var u=(typeof CLOUD!=="undefined"&&CLOUD)?CLOUD.user:null;
   return !!(u && u.email && ownerEmails().indexOf(String(u.email).trim().toLowerCase())<0);
 }
 function roleRefresh(){
-  if(loginIsStaffOnly() && DB.settings.role!=="staff"){ DB.settings.role="staff"; save(); }
+  if(loginIsStaffOnly()){ roleReveal=false; if(DB.settings.role!=="staff"){ DB.settings.role="staff"; save(); } }
   applyRole(); fillDatalists(); rerender();
 }
 function isStaff(){ return DB.settings.role === "staff" || loginIsStaffOnly(); }
@@ -979,6 +980,7 @@ function applyRole(){
     var el=$("#"+id); if(el) el.hidden = staff;
   });
   var ps=$("#pinSetup"); if(ps) ps.hidden = staff;
+  var pr=$("#panelRole"); if(pr) pr.hidden = staff && !roleReveal;   /* staff must not see that the device is locked */
   var rs=$("#roleState"); if(rs) rs.textContent = staff ? "Staff device" : "Owner device";
   var re=$("#roleExplain");
   if(re) re.textContent = staff
@@ -2722,6 +2724,14 @@ $("#btnRoleStaff").addEventListener("click", function(){
   if(!confirm("Lock this device as a staff device? Customer numbers will be hidden until the owner PIN is entered.")) return;
   DB.settings.role="staff"; save(); applyRole(); fillDatalists(); rerender(); toast("Locked as staff device");
 });
+/* Owner only: tap the logo 7 times within 5 seconds to show the "This device" panel on a staff-locked device */
+(function(){
+  var taps=[], lg=$("#hdLogo"); if(!lg) return;
+  lg.addEventListener("click", function(){
+    var n=Date.now(); taps=taps.filter(function(t){ return n-t<5000; }); taps.push(n);
+    if(taps.length>=7 && isStaff() && !loginIsStaffOnly()){ taps=[]; roleReveal=true; applyRole(); toast("Device panel shown"); }
+  });
+})();
 /* Owner unlock: hidden PIN entry + lock-out after wrong tries (counter is kept on this device) */
 function pinLockGet(){ try{ return JSON.parse(localStorage.getItem(KEY+"_pinlock")||"{}")||{}; }catch(e){ return {}; } }
 function pinLockSet(o){ try{ localStorage.setItem(KEY+"_pinlock", JSON.stringify(o)); }catch(e){} }
