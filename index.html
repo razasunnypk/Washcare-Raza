@@ -980,7 +980,6 @@ function applyRole(){
     var el=$("#"+id); if(el) el.hidden = staff;
   });
   var ps=$("#pinSetup"); if(ps) ps.hidden = staff;
-  var hs=$("#hdStat"); if(hs) hs.hidden = staff;
   var pr=$("#panelRole"); if(pr) pr.hidden = staff && !roleReveal;   /* staff must not see that the device is locked */
   var rs=$("#roleState"); if(rs) rs.textContent = staff ? "Staff device" : "Owner device";
   var re=$("#roleExplain");
@@ -1646,7 +1645,7 @@ function filteredOrders(){
 function renderOrders(){
   var list = filteredOrders(), box=$("#ordersList");
   var sums = list.reduce(function(a,o){ var c=calc(o); a.net+=c.incl; a.due+=c.balance; return a; },{net:0,due:0});
-  $("#ordersSummary").textContent = isStaff() ? (list.length+" orders") : (list.length+" orders · AED "+money(sums.net)+" billed · AED "+money(sums.due)+" pending");
+  $("#ordersSummary").textContent = isStaff() ? ("AED "+money(sums.net)+" billed · AED "+money(sums.due)+" pending") : (list.length+" orders · AED "+money(sums.net)+" billed · AED "+money(sums.due)+" pending");
   if(!list.length){ box.innerHTML='<div class="empty">No orders match this filter.</div>'; return; }
   /* what each customer owes in total (pending bills only, all months), so a bill row can show it */
   var cdue={};
@@ -2814,7 +2813,6 @@ function refreshChrome(){
   setSync(CLOUD.state);
   var due = DB.orders.reduce(function(a,o){ return a+calc(o).balance; },0);
   $("#hdStat").textContent = DB.orders.length+" orders · AED "+money(due)+" due";
-  $("#hdStat").hidden = isStaff();   /* staff do not see business totals */
   $("#urgentPctLabel").textContent = (Number(s.urgentPct)===100 ? "(double rate)" : "(+"+(Number(s.urgentPct)||0)+"%)");
   $("#orderNoLabel").textContent = draft.editingId ? draft.no : receiptNo();
   fillDatalists();
