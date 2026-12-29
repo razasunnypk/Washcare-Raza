@@ -980,6 +980,7 @@ function applyRole(){
     var el=$("#"+id); if(el) el.hidden = staff;
   });
   var ps=$("#pinSetup"); if(ps) ps.hidden = staff;
+  var hs=$("#hdStat"); if(hs) hs.hidden = staff;
   var pr=$("#panelRole"); if(pr) pr.hidden = staff && !roleReveal;   /* staff must not see that the device is locked */
   var rs=$("#roleState"); if(rs) rs.textContent = staff ? "Staff device" : "Owner device";
   var re=$("#roleExplain");
@@ -1645,7 +1646,7 @@ function filteredOrders(){
 function renderOrders(){
   var list = filteredOrders(), box=$("#ordersList");
   var sums = list.reduce(function(a,o){ var c=calc(o); a.net+=c.incl; a.due+=c.balance; return a; },{net:0,due:0});
-  $("#ordersSummary").textContent = list.length+" orders · AED "+money(sums.net)+" billed · AED "+money(sums.due)+" pending";
+  $("#ordersSummary").textContent = isStaff() ? (list.length+" orders") : (list.length+" orders · AED "+money(sums.net)+" billed · AED "+money(sums.due)+" pending");
   if(!list.length){ box.innerHTML='<div class="empty">No orders match this filter.</div>'; return; }
   /* what each customer owes in total (pending bills only, all months), so a bill row can show it */
   var cdue={};
@@ -2601,14 +2602,25 @@ function cloudSubscribe(){
 function cloudReady(){ return CLOUD.sb && CLOUD.user; }
 function cloudSync(){ cloudPull().then(cloudPushNow); }
 
+/* Orders pushed late (offline, slow phone, device clock behind) carry an older updated_at than what other devices
+   already pulled, so a plain "newer than last pull" query misses them for ever. Fix: re-read a 3-day window on
+   every pull and the whole table every 30 minutes (and on app start). Merging is safe to repeat. */
+var EPOCH = "1970-01-01T00:00:00Z";
+function pullSince(base){
+  if(CLOUD.fullNow) return EPOCH;
+  var t = Date.parse(base||EPOCH); if(!(t>0)) return EPOCH;
+  return new Date(Math.max(0, t-3*86400000)).toISOString();
+}
 function cloudPull(){
   if(!cloudReady() || CLOUD.pulling) return Promise.resolve();
   CLOUD.pulling = true; setSync("syncing");
-  var since = DB.meta.lastPull || "1970-01-01T00:00:00Z";
-  return CLOUD.sb.from("orders").select("id,no,data,updated_at,deleted").gt("updated_at", since)
+  CLOUD.fullNow = !DB.meta.fullAt || (Date.now()-DB.meta.fullAt) > 30*60000;
+  var base = DB.meta.lastPull || EPOCH;
+  var since = pullSince(base);
+  return CLOUD.sb.from("orders").select("id,no,data,updated_at,deleted").gt("updated_at", since).order("updated_at",{ascending:true})
     .then(function(res){
       if(res.error) throw res.error;
-      var maxU = since, changed=false;
+      var maxU = base, changed=false;
       (res.data||[]).forEach(function(r){
         if(r.updated_at > maxU) maxU = r.updated_at;
         var idx = DB.orders.findIndex(function(o){ return o.id===r.id; });
@@ -2637,7 +2649,7 @@ function cloudPull(){
         });
         DB.meta.lastPull = maxU;
         return CLOUD.sb.from("expenses").select("id,data,updated_at,deleted")
-          .gt("updated_at", DB.meta.lastPullE || "1970-01-01T00:00:00Z")
+          .gt("updated_at", pullSince(DB.meta.lastPullE || EPOCH)).order("updated_at",{ascending:true})
           .then(function(ex){
             if(ex.error){ CLOUD.expOk=false; return; }
             CLOUD.expOk=true;
@@ -2657,6 +2669,7 @@ function cloudPull(){
           })
           .catch(function(){ CLOUD.expOk=false; })
           .then(function(){
+            if(CLOUD.fullNow) DB.meta.fullAt = Date.now();
             save();
             if(changed) rerender();
             CLOUD.pulling=false; setSync("synced");
@@ -2801,6 +2814,7 @@ function refreshChrome(){
   setSync(CLOUD.state);
   var due = DB.orders.reduce(function(a,o){ return a+calc(o).balance; },0);
   $("#hdStat").textContent = DB.orders.length+" orders · AED "+money(due)+" due";
+  $("#hdStat").hidden = isStaff();   /* staff do not see business totals */
   $("#urgentPctLabel").textContent = (Number(s.urgentPct)===100 ? "(double rate)" : "(+"+(Number(s.urgentPct)||0)+"%)");
   $("#orderNoLabel").textContent = draft.editingId ? draft.no : receiptNo();
   fillDatalists();
