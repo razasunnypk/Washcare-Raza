@@ -2150,7 +2150,7 @@ function renderClose(ym, staffRows, ex){
   var sync=$("#closeSync");
   if(!cloudConfigured()){ sync.style.color=""; sync.textContent="This device does not sync. Every device has to be closed on its own."; }
   else if(p>0){ sync.style.color="var(--warn)"; sync.textContent="This device still has "+p+" item"+(p===1?"":"s")+" waiting to upload. Press Sync now before you count the cash."; }
-  else if(CLOUD.state!=="synced"){ sync.style.color="var(--warn)"; sync.textContent="Sync status: "+CLOUD.state+". Last data received "+lastPull+"."; }
+  else if(CLOUD.state!=="synced"){ sync.style.color="var(--warn)"; sync.textContent="Sync status: "+CLOUD.state+". Last data received "+lastPull+"."+(CLOUD.err?" Error: "+CLOUD.err:""); }
   else { sync.style.color=""; sync.textContent="This device is synced. Last data received "+lastPull+". Open the app on every staff device and check it shows Synced too."; }
 
   var rows = (staffRows||[]).filter(function(x){ return x.cash>0.009 || (x.spent||0)>0.009 || x.orders; });
@@ -2531,6 +2531,8 @@ function setSync(state){
   pill.className = "pill "+(m[1]||"");
   var st=$("#syncState");
   if(st) st.textContent = cloudConfigured() ? (CLOUD.user ? m[0] : "Not signed in") : "Not configured";
+  if(st && CLOUD.err && (state==="error" || state==="offline")) st.textContent += " · " + CLOUD.err;
+  pill.title = (CLOUD.err && (state==="error" || state==="offline")) ? CLOUD.err : "";
 }
 function sharedSettings(){
   var o={}; Object.keys(DB.settings).forEach(function(k){ if(LOCAL_ONLY_KEYS.indexOf(k)<0) o[k]=DB.settings[k]; });
@@ -2675,7 +2677,7 @@ function cloudPull(){
           });
       });
     })
-    .catch(function(){ CLOUD.pulling=false; setSync("offline"); });
+    .catch(function(e){ CLOUD.pulling=false; CLOUD.err = String((e && (e.message||e.code)) || ""); setSync("offline"); });
 }
 
 function cloudPush(){
@@ -2708,7 +2710,8 @@ function cloudPushNow(){
   setSync("syncing");
   return Promise.all(jobs).then(function(res){
     var bad = res.filter(function(r){ return r && r.error; });
-    if(bad.length){ setSync("error"); return; }
+    if(bad.length){ CLOUD.err = String((bad[0].error && (bad[0].error.message||bad[0].error.code)) || "unknown error"); setSync("error"); return; }
+    CLOUD.err = "";
     DB.orders.forEach(function(o){ o._dirty=false; });
     DB.tomb = [];
     if(CLOUD.expOk!==false){ DB.expenses.forEach(function(e){ e._dirty=false; }); DB.expTomb = []; }
